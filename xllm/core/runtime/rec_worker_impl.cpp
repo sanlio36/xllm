@@ -1256,6 +1256,29 @@ void RecWorkerImpl::OneRecXAttentionWorkPipeline::prepare_work_before_execute(
                       std::max<int64_t>(head_dim, 1)},
                      fp_options));
   }
+#if defined(USE_NPU)
+  constexpr int64_t kCrossBlockSize = 128;
+  const int64_t cross_blocks_per_request =
+      (onerec_params.encoder_max_seq_len + kCrossBlockSize - 1) /
+      kCrossBlockSize;
+  const int64_t cross_blocks = batch_size * cross_blocks_per_request;
+  onerec_params.cross_k_caches.clear();
+  onerec_params.cross_v_caches.clear();
+  onerec_params.cross_k_caches.reserve(decoder_layers);
+  onerec_params.cross_v_caches.reserve(decoder_layers);
+  for (int32_t layer_id = 0; layer_id < decoder_layers; ++layer_id) {
+    onerec_params.cross_k_caches.emplace_back(torch::zeros(
+        {cross_blocks, kCrossBlockSize, local_kv_heads, head_dim}, fp_options));
+    onerec_params.cross_v_caches.emplace_back(torch::zeros(
+        {cross_blocks, kCrossBlockSize, local_kv_heads, head_dim}, fp_options));
+  }
+  onerec_params.cross_block_tables =
+      torch::arange(cross_blocks,
+                    torch::TensorOptions()
+                        .dtype(torch::kInt32)
+                        .device(runtime_.worker.device()))
+          .view({batch_size, cross_blocks_per_request});
+#endif
   prepare_unshared_kv_caches_for_input(inputs, onerec_params);
   processed_inputs.input_params.attention.device.block_tables =
       torch::arange(batch_size,

@@ -172,6 +172,9 @@ struct OneRecXAttentionParams : public OneRecModelInputParams {
   std::vector<torch::Tensor> unshared_v_caches;
   std::vector<torch::Tensor> shared_k_caches;
   std::vector<torch::Tensor> shared_v_caches;
+  std::vector<torch::Tensor> cross_k_caches;
+  std::vector<torch::Tensor> cross_v_caches;
+  torch::Tensor cross_block_tables;
   torch::Tensor beam_width_tensor;
   torch::Tensor current_round_tensor;
   torch::Tensor debug_selected_token_idxes;
@@ -201,6 +204,17 @@ struct OneRecXAttentionParams : public OneRecModelInputParams {
     for (const auto& t : shared_v_caches) {
       result.shared_v_caches.emplace_back(safe_to(t, device));
     }
+    result.cross_k_caches.clear();
+    result.cross_v_caches.clear();
+    result.cross_k_caches.reserve(cross_k_caches.size());
+    result.cross_v_caches.reserve(cross_v_caches.size());
+    for (const auto& cache : cross_k_caches) {
+      result.cross_k_caches.emplace_back(safe_to(cache, device));
+    }
+    for (const auto& cache : cross_v_caches) {
+      result.cross_v_caches.emplace_back(safe_to(cache, device));
+    }
+    result.cross_block_tables = safe_to(cross_block_tables, device);
     if (beam_width_tensor.defined()) {
       result.beam_width_tensor = safe_to(beam_width_tensor, device, true);
     }

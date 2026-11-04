@@ -39,6 +39,7 @@ cc_library(
     mla_preprocess.cpp
     ../utils.cpp
     beam_search.cpp
+    onerec_attention.cpp
     select_unshared_kv.cpp
     beam_search_rec.cpp
     rec_constrained_topk_fused.cpp

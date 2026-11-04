@@ -32,6 +32,31 @@ limitations under the License.
 #include <vector>
 
 namespace xllm::kernel::npu {
+
+void onerec_cache_unshared_kv(const torch::Tensor& key_cache,
+                              const torch::Tensor& value_cache,
+                              const torch::Tensor& key,
+                              const torch::Tensor& value,
+                              const torch::Tensor& block_table,
+                              const torch::Tensor& decode_step);
+
+torch::Tensor onerec_x_attention(const torch::Tensor& query,
+                                 const torch::Tensor& shared_key,
+                                 const torch::Tensor& shared_value,
+                                 const torch::Tensor& unshared_key,
+                                 const torch::Tensor& unshared_value,
+                                 const torch::Tensor& block_table,
+                                 const torch::Tensor& shared_lengths,
+                                 const torch::Tensor& decode_step,
+                                 double scale);
+
+torch::Tensor onerec_cross_attention(const torch::Tensor& query,
+                                     const torch::Tensor& key,
+                                     const torch::Tensor& value,
+                                     const torch::Tensor& block_table,
+                                     const torch::Tensor& lengths,
+                                     double scale);
+
 inline constexpr int64_t kDsaMetadataBufferElements = 1024;
 
 namespace op_infer {
