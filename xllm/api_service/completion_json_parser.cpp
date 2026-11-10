@@ -16,6 +16,7 @@ limitations under the License.
 #include "api_service/completion_json_parser.h"
 
 #include <glog/logging.h>
+#include <json2pb/json_to_pb.h>
 
 #include <cstdint>
 #include <limits>
@@ -107,6 +108,35 @@ std::pair<Status, std::string> preprocess_completion_prompt(
                    "Internal server error during JSON processing."),
             ""};
   }
+}
+
+Status parse_completion_request(std::string json_str,
+                                bool enable_onerec_fast_path,
+                                proto::CompletionRequest* request) {
+  std::string error;
+  json2pb::Json2PbOptions options;
+  if (enable_onerec_fast_path) {
+    const bool parsed =
+        json2pb::JsonToProtoMessage(json_str, request, options, &error);
+    // json2pb can report success while ignoring an invalid optional field.
+    // Preserve prompt type and prompt-array/token_ids conflict validation.
+    if (parsed && error.empty() &&
+        (!request->prompt().empty() || request->token_ids_size() > 0)) {
+      return Status();
+    }
+    request->Clear();
+  }
+
+  auto [status, processed_json] =
+      preprocess_completion_prompt(std::move(json_str));
+  if (!status.ok()) {
+    return status;
+  }
+  error.clear();
+  if (!json2pb::JsonToProtoMessage(processed_json, request, options, &error)) {
+    return Status(StatusCode::INVALID_ARGUMENT, std::move(error));
+  }
+  return Status();
 }
 
 }  // namespace xllm

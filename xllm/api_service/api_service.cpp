@@ -229,22 +229,15 @@ void APIService::CompletionsHttp(::google::protobuf::RpcController* controller,
   }
   std::string attachment;
   ctrl->request_attachment().copy_to(&attachment, body_length, 0);
-  auto [preprocess_status, processed_json] =
-      preprocess_completion_prompt(std::move(attachment));
-  if (!preprocess_status.ok()) {
-    api_service::write_http_error(ctrl, preprocess_status);
-    LOG(ERROR) << "completion prompt preprocessing failed: "
-               << preprocess_status.message();
-    return;
-  }
-
-  std::string error;
-  json2pb::Json2PbOptions options;
-  auto st =
-      json2pb::JsonToProtoMessage(processed_json, req_pb, options, &error);
-  if (!st) {
-    api_service::write_bad_request(ctrl, error);
-    LOG(ERROR) << "parse json to proto failed: " << error;
+  const auto* rec_master = dynamic_cast<const RecMaster*>(master_);
+  const bool enable_onerec_fast_path =
+      rec_master != nullptr && rec_master->rec_type() == RecType::kOneRec;
+  const Status parse_status = parse_completion_request(
+      std::move(attachment), enable_onerec_fast_path, req_pb);
+  if (!parse_status.ok()) {
+    api_service::write_http_error(ctrl, parse_status);
+    LOG(ERROR) << "completion request parsing failed: "
+               << parse_status.message();
     return;
   }
 

@@ -147,4 +147,71 @@ TEST(PreprocessCompletionPromptTest, InvalidJsonRejected) {
   EXPECT_FALSE(status.param().has_value());
 }
 
+TEST(ParseCompletionRequestTest, PreservesValidPromptsInBothModes) {
+  for (const std::string& input :
+       {R"({"prompt":"hello","max_tokens":8})",
+        R"({"prompt":[785,786],"max_tokens":8})",
+        R"({"prompt":"","token_ids":[785,786]})",
+        R"({"token_ids":[785,786]})",
+        R"({"prompt":null,"token_ids":[785,786]})"}) {
+    SCOPED_TRACE(input);
+    proto::CompletionRequest standard;
+    ASSERT_TRUE(parse_completion_request(
+                    input, /*enable_onerec_fast_path=*/false, &standard)
+                    .ok());
+    proto::CompletionRequest onerec;
+    ASSERT_TRUE(parse_completion_request(
+                    input, /*enable_onerec_fast_path=*/true, &onerec)
+                    .ok());
+    EXPECT_EQ(onerec.SerializeAsString(), standard.SerializeAsString());
+    EXPECT_TRUE(!onerec.prompt().empty() || onerec.token_ids_size() > 0);
+  }
+}
+
+TEST(ParseCompletionRequestTest, RejectsInvalidPromptsDespiteExplicitTokens) {
+  for (const std::string& input : {R"({"prompt":[785],"token_ids":[1]})",
+                                   R"({"prompt":[],"token_ids":[1]})",
+                                   R"({"prompt":["hello"],"token_ids":[1]})",
+                                   R"({"prompt":[[785]],"token_ids":[1]})",
+                                   R"({"prompt":785,"token_ids":[1]})",
+                                   R"({"prompt":{},"token_ids":[1]})",
+                                   R"({"prompt":true,"token_ids":[1]})"}) {
+    SCOPED_TRACE(input);
+    proto::CompletionRequest standard;
+    const Status expected = parse_completion_request(
+        input, /*enable_onerec_fast_path=*/false, &standard);
+    ASSERT_FALSE(expected.ok());
+    proto::CompletionRequest onerec;
+    const Status actual = parse_completion_request(
+        input, /*enable_onerec_fast_path=*/true, &onerec);
+    EXPECT_EQ(actual.code(), expected.code());
+    EXPECT_EQ(actual.message(), expected.message());
+    EXPECT_EQ(actual.reason(), expected.reason());
+    EXPECT_EQ(actual.param(), expected.param());
+  }
+}
+
+TEST(ParseCompletionRequestTest, PreservesInvalidInputErrorsInBothModes) {
+  for (const std::string& input : {R"({"prompt":[]})",
+                                   R"({"prompt":""})",
+                                   R"({"prompt":[785.5]})",
+                                   R"({"prompt":[2147483648]})",
+                                   R"({"prompt":[-2147483649]})",
+                                   R"({"token_ids":"invalid"})",
+                                   "{invalid json"}) {
+    SCOPED_TRACE(input);
+    proto::CompletionRequest standard;
+    const Status expected = parse_completion_request(
+        input, /*enable_onerec_fast_path=*/false, &standard);
+    ASSERT_FALSE(expected.ok());
+    proto::CompletionRequest onerec;
+    const Status actual = parse_completion_request(
+        input, /*enable_onerec_fast_path=*/true, &onerec);
+    EXPECT_EQ(actual.code(), expected.code());
+    EXPECT_EQ(actual.message(), expected.message());
+    EXPECT_EQ(actual.reason(), expected.reason());
+    EXPECT_EQ(actual.param(), expected.param());
+  }
+}
+
 }  // namespace xllm

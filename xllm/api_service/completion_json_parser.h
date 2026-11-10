@@ -18,6 +18,7 @@ limitations under the License.
 #include <string>
 #include <utility>
 
+#include "completion.pb.h"
 #include "core/common/types.h"
 
 namespace xllm {
@@ -28,5 +29,11 @@ namespace xllm {
 // malformed array forms are rejected with INVALID_ARGUMENT.
 std::pair<Status, std::string> preprocess_completion_prompt(
     std::string json_str);
+
+// OneRec may skip normalization when json2pb accepts every field without
+// warnings. Other models retain the original prompt normalization contract.
+Status parse_completion_request(std::string json_str,
+                                bool enable_onerec_fast_path,
+                                proto::CompletionRequest* request);
 
 }  // namespace xllm
