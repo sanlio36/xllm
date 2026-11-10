@@ -30,7 +30,9 @@ limitations under the License.
 #include "acl/acl.h"
 #include "aclnn_beam_search_group.h"
 #include "core/common/macros.h"
+#include "core/kernels/npu/aclnn/pytorch_npu_helper.hpp"
 #include "core/kernels/npu/utils.h"
+#include "core/util/env_var.h"
 #include "xllm_ops_api.h"
 
 namespace xllm::kernel::npu {
@@ -167,6 +169,24 @@ void beam_search_rec(const torch::Tensor& logprobs,
                << top_tokens.sizes();
   }
   const int64_t top_k = top_tokens.size(1);
+
+  static const bool async_enabled =
+      util::get_bool_env("XLLM_ONEREC_XATTN_ASYNC_BEAM_SEARCH", false);
+  if (async_enabled) {
+    EXEC_NPU_CMD(aclnnBeamSearchGroup,
+                 logprobs,
+                 top_tokens,
+                 top_logprobs,
+                 sequence_group,
+                 current_step,
+                 top_k,
+                 out_token_ids,
+                 out_token_index,
+                 out_log_probs,
+                 out_beam_count_prefix_sums,
+                 out_sequence);
+    return;
+  }
 
   aclTensor* logprobs_ids = nullptr;
   aclTensor* top_tokens_ids = nullptr;

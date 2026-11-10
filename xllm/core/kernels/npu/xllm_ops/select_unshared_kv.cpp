@@ -30,7 +30,9 @@ limitations under the License.
 #include "acl/acl.h"
 #include "aclnn_select_unshared_kv.h"
 #include "core/common/macros.h"
+#include "core/kernels/npu/aclnn/pytorch_npu_helper.hpp"
 #include "core/kernels/npu/utils.h"
+#include "core/util/env_var.h"
 #include "xllm_ops_api.h"
 
 namespace xllm::kernel::npu {
@@ -62,6 +64,25 @@ void select_unshared_kv(const torch::Tensor& beam_index,
   }
   for (const auto& t : x_value_block) {
     check_tensor(t, "x_value_block[i]", "select_unshared_kv");
+  }
+
+  static const bool async_enabled =
+      util::get_bool_env("XLLM_ONEREC_XATTN_ASYNC_CACHE_SELECT", false);
+  if (async_enabled) {
+    const torch::TensorList key_blocks(x_key_block);
+    const torch::TensorList value_blocks(x_value_block);
+    EXEC_NPU_CMD(aclnnSelectUnsharedKV,
+                 beam_index,
+                 block_table,
+                 key_blocks,
+                 value_blocks,
+                 group_offset,
+                 decode_step,
+                 beam_size,
+                 layer_num,
+                 key_blocks,
+                 value_blocks);
+    return;
   }
 
   aclTensor* beam_index_ids = nullptr;
