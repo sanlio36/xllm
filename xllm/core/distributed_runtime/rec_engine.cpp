@@ -19,6 +19,7 @@ limitations under the License.
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,6 +27,7 @@ limitations under the License.
 #include "common/metrics.h"
 #include "core/common/global_flags.h"
 #include "core/framework/config/execution_config.h"
+#include "core/framework/config/scheduler_config.h"
 #include "framework/kv_cache/kv_cache_shape.h"
 #include "framework/model/model_args.h"
 #include "framework/model_loader.h"
@@ -881,7 +883,16 @@ RecEngine::OneRecXAttentionEnginePipeline::OneRecXAttentionEnginePipeline(
 
 int64_t RecEngine::OneRecXAttentionEnginePipeline::minimal_kv_cache_blocks()
     const {
-  return kMinimalOneRecMetadataKVBlocks;
+  // Each in-flight sequence needs a metadata block even though the model owns
+  // its actual attention caches. Include the padding block and leave enough
+  // headroom for the scheduler's prefill utilization threshold.
+  const double threshold = SchedulerConfig::get_instance()
+                               .prefill_scheduling_memory_usage_threshold();
+  CHECK_GT(threshold, 0.0);
+  const int64_t sequences =
+      static_cast<int64_t>(std::max(engine_.options_.max_seqs_per_batch(), 1)) *
+      std::max(engine_.options_.rec_worker_max_concurrency(), 1);
+  return 1 + static_cast<int64_t>(std::ceil(sequences / threshold));
 }
 
 ForwardOutput RecEngine::OneRecXAttentionEnginePipeline::step(

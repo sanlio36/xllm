@@ -27,6 +27,7 @@ cc_test(
   SRCS
     batch_test.cpp
     batch_transport_test.cpp
+    onerec_batch_input_builder_test.cpp
   DEPS
     :config
     :batch

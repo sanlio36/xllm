@@ -19,13 +19,17 @@ limitations under the License.
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <future>
 #include <optional>
 #include <string>
+#include <unordered_set>
 
 #include "common/metrics.h"
 #include "continuous_scheduler.h"
 #include "core/framework/config/kv_cache_config.h"
+#include "core/framework/config/rec_config.h"
 #include "core/framework/config/scheduler_config.h"
 #include "distributed_runtime/engine.h"
 #include "framework/request/rec_type.h"
@@ -40,6 +44,12 @@ class FixedStepsSchedulerTestPeer final {
 
   static void report_queues(FixedStepsScheduler& scheduler) {
     scheduler.report_request_queue_metrics();
+  }
+
+  static void wait_for_two_workers(FixedStepsScheduler& scheduler) {
+    scheduler.step_semaphore_.acquire();
+    scheduler.step_semaphore_.acquire();
+    scheduler.step_semaphore_.release(2);
   }
 };
 
@@ -209,6 +219,73 @@ TEST(FixedStepsSchedulerTest, AddRequestSuccess) {
   EXPECT_TRUE(scheduler.add_request(req));
 }
 
+TEST(FixedStepsSchedulerTest, WaitsForExecutionSlotBeforeKvAdmission) {
+  class BlockingEngine final : public FakeEngine {
+   public:
+    BlockingEngine()
+        : FakeEngine(/*num_blocks=*/5, /*block_size=*/32),
+          gate_(release_.get_future().share()) {}
+
+    ForwardOutput step(std::vector<Batch>& batches) override {
+      if (++entered_ == 2) {
+        both_running_.set_value();
+      }
+      gate_.wait();
+      for (auto& batch : batches) {
+        batch.finish();
+      }
+      return {};
+    }
+
+    std::atomic<int32_t> entered_{0};
+    std::promise<void> both_running_;
+    std::promise<void> release_;
+
+   private:
+    std::shared_future<void> gate_;
+  };
+
+  ScopedConfigValue<bool> prefix_cache(
+      KVCacheConfig::get_instance().enable_prefix_cache(), false);
+  ScopedConfigValue<double> memory_threshold(
+      SchedulerConfig::get_instance()
+          .prefill_scheduling_memory_usage_threshold(),
+      0.5);
+  BlockingEngine engine;
+  {
+    FixedStepsScheduler scheduler(
+        &engine,
+        CreateOptions(/*max_tokens_per_batch=*/100,
+                      /*max_seqs_per_batch=*/1,
+                      /*dp_size=*/1,
+                      /*enable_schedule_overlap=*/false,
+                      /*rec_worker_max_concurrency=*/2));
+    auto requests = GenRequests({1, 1, 1}, {1, 1, 1}, RecType::kLlmRec);
+    for (auto& request : requests) {
+      request->state().output_func = [](const RequestOutput& /*output*/) {
+        return true;
+      };
+      ASSERT_TRUE(scheduler.add_request(request));
+    }
+    scheduler.step(absl::ZeroDuration());
+    scheduler.step(absl::ZeroDuration());
+    const std::future_status ready =
+        engine.both_running_.get_future().wait_for(std::chrono::seconds(2));
+    auto third = std::async(std::launch::async, [&scheduler] {
+      scheduler.step(absl::ZeroDuration());
+    });
+    const std::future_status admission =
+        third.wait_for(std::chrono::milliseconds(50));
+    // Always release workers before assertions, including on a failed check.
+    engine.release_.set_value();
+    third.get();
+    FixedStepsSchedulerTestPeer::wait_for_two_workers(scheduler);
+    EXPECT_EQ(ready, std::future_status::ready);
+    EXPECT_EQ(admission, std::future_status::timeout);
+  }
+  EXPECT_EQ(engine.entered_.load(), 3);
+}
+
 TEST(FixedStepsSchedulerTest,
      InternalRoundsAndRetainedBatchObserveAllRequests) {
   class GeneratingEngine final : public FakeEngine {
@@ -283,6 +360,88 @@ TEST(FixedStepsSchedulerTest, PrepareBatchEmptyWhenNoRequests) {
   std::vector<Batch> batches = base->prepare_batch_test();
   EXPECT_FALSE(batches.empty());
   EXPECT_TRUE(batches[0].empty());
+}
+
+TEST(FixedStepsSchedulerTest,
+     ConcurrentOneRecPipelinesDispatchOneRequestPerStep) {
+  ScopedConfigValue<bool> prefix_cache(
+      KVCacheConfig::get_instance().enable_prefix_cache(), false);
+  struct TestCase {
+    RecType rec_type;
+    int32_t decode_rounds;
+    int32_t concurrency;
+    size_t batch_size;
+  };
+  const std::vector<TestCase> cases = {
+      {RecType::kOneRec, 3, 1, 4},
+      {RecType::kOneRec, 3, 2, 1},
+      {RecType::kOneRec, 3, 4, 1},
+      {RecType::kOneRec, 0, 2, 4},
+      {RecType::kLlmRec, 3, 2, 4},
+  };
+  for (const auto& test_case : cases) {
+    SCOPED_TRACE(::testing::Message()
+                 << "rec_type=" << static_cast<int32_t>(test_case.rec_type)
+                 << ", decode_rounds=" << test_case.decode_rounds
+                 << ", concurrency=" << test_case.concurrency);
+    ScopedConfigValue<int32_t> decode_rounds(
+        RecConfig::get_instance().max_decode_rounds(), test_case.decode_rounds);
+    FakeEngine engine(/*num_blocks=*/32, /*block_size=*/32);
+    FixedStepsScheduler scheduler(
+        &engine,
+        CreateOptions(/*max_tokens_per_batch=*/10000,
+                      /*max_seqs_per_batch=*/256,
+                      /*dp_size=*/1,
+                      /*enable_schedule_overlap=*/false,
+                      /*rec_worker_max_concurrency=*/test_case.concurrency));
+    auto requests =
+        GenRequests({16, 16, 16, 16}, {3, 3, 3, 3}, test_case.rec_type);
+    for (auto& request : requests) {
+      ASSERT_TRUE(scheduler.add_request(request));
+    }
+    std::unordered_set<Sequence*> scheduled_sequences;
+    for (size_t step = 0; step < requests.size() / test_case.batch_size;
+         ++step) {
+      auto batches = scheduler.prepare_batch_test();
+      ASSERT_EQ(batches.size(), 1u);
+      ASSERT_EQ(batches.front().get_sequences().size(), test_case.batch_size);
+      for (Sequence* sequence : batches.front().get_sequences()) {
+        EXPECT_TRUE(scheduled_sequences.insert(sequence).second);
+      }
+    }
+    EXPECT_EQ(scheduled_sequences.size(), requests.size());
+    EXPECT_TRUE(scheduler.prepare_batch_test().front().empty());
+  }
+}
+
+TEST(FixedStepsSchedulerTest,
+     QueuedOneRecRequestsAreNotOvertakenByNewArrivals) {
+  ScopedConfigValue<bool> prefix_cache(
+      KVCacheConfig::get_instance().enable_prefix_cache(), false);
+  ScopedConfigValue<int32_t> decode_rounds(
+      RecConfig::get_instance().max_decode_rounds(), 3);
+  FakeEngine engine(/*num_blocks=*/32, /*block_size=*/32);
+  FixedStepsScheduler scheduler(
+      &engine,
+      CreateOptions(/*max_tokens_per_batch=*/10000,
+                    /*max_seqs_per_batch=*/256,
+                    /*dp_size=*/1,
+                    /*enable_schedule_overlap=*/false,
+                    /*rec_worker_max_concurrency=*/2));
+  auto requests = GenRequests({16, 16, 16, 16}, {3, 3, 3, 3}, RecType::kOneRec);
+  ASSERT_TRUE(scheduler.add_request(requests[0]));
+  ASSERT_TRUE(scheduler.add_request(requests[1]));
+  for (size_t index = 0; index < requests.size(); ++index) {
+    auto batches = scheduler.prepare_batch_test();
+    ASSERT_EQ(batches.size(), 1u);
+    ASSERT_EQ(batches.front().get_sequences().size(), 1u);
+    EXPECT_EQ(batches.front().get_sequences().front(),
+              requests[index]->sequences().front().get());
+    if (index + 2 < requests.size()) {
+      ASSERT_TRUE(scheduler.add_request(requests[index + 2]));
+    }
+  }
+  EXPECT_TRUE(scheduler.prepare_batch_test().front().empty());
 }
 
 class PrefetchedQueueMetricsTest : public ::testing::TestWithParam<bool> {};

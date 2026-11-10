@@ -71,7 +71,9 @@ std::vector<int32_t> build_q_cu_seq_lens_vec(
 // (like PyTorch runtime) are properly initialized.
 OneRecBatchInputBuilder::HighPerformanceCache&
 OneRecBatchInputBuilder::get_perf_cache() {
-  static HighPerformanceCache cache;
+  // Concurrent REC engine steps build inputs on different host threads. Never
+  // share mutable request embeddings or scratch vectors between those builds.
+  static thread_local HighPerformanceCache cache;
   cache.ensure_tensors_initialized();
   return cache;
 }
@@ -230,7 +232,6 @@ ForwardInput OneRecBatchInputBuilder::build_rec_forward_input(
     return cache_data.encoder_tokens;
   };
 
-  LOG(INFO) << "=== build_decoder_data_optimized";
   // ========== High-performance decoder data construction ==========
   auto build_decoder_data_optimized = [&]() {
     // Pre-allocate all containers to avoid dynamic expansion

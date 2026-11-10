@@ -52,7 +52,10 @@ class RecConfig final {
          "each_conversion_threshold",
          "total_conversion_threshold",
          "request_queue_size",
-         "rec_worker_max_concurrency"}};
+         "rec_worker_max_concurrency",
+         "enable_onerec_multistream_core_split",
+         "onerec_multistream_core_ratio",
+         "enable_multistream_perf_mode"}};
     return kOptionCategory;
   }
 
@@ -81,6 +84,12 @@ class RecConfig final {
   PROPERTY(int32_t, request_queue_size) = 100000;
 
   PROPERTY(uint32_t, rec_worker_max_concurrency) = 1;
+
+  PROPERTY(bool, enable_onerec_multistream_core_split) = false;
+
+  PROPERTY(double, onerec_multistream_core_ratio) = 0.5;
+
+  PROPERTY(bool, enable_multistream_perf_mode) = false;
 };
 
 }  // namespace xllm

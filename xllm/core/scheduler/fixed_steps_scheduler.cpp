@@ -73,8 +73,13 @@ void FixedStepsScheduler::handle_prefill_requests(
   bool blocks_exhausted = false;
   const bool requires_kv_cache =
       scheduler_pipeline_ && scheduler_pipeline_->requires_kv_cache();
+  const size_t max_prefill_requests_per_step =
+      scheduler_pipeline_
+          ? scheduler_pipeline_->max_prefill_requests_per_step(*this)
+          : std::numeric_limits<size_t>::max();
   while (!prefill_queue_->empty() && remaining_seq_budget > 0 &&
          remaining_token_budget > 0 &&
+         running_requests_.size() < max_prefill_requests_per_step &&
          kv_cache_manager_->kv_cache_utilization() <
              ::xllm::SchedulerConfig::get_instance()
                  .prefill_scheduling_memory_usage_threshold()) {
@@ -196,7 +201,7 @@ std::vector<Batch> FixedStepsScheduler::prepare_batch() {
     }
 
     if (request->sequences()[0]->kv_state().kv_cache_tokens_num() == 0) {
-      prefill_queue_->push(request);
+      prefill_queue_->push(request, /*if_back=*/true);
     } else {
       // request from prefill instance in disagge pd mode.
       request->record_first_batched_time();
@@ -366,6 +371,11 @@ ScheduleResult FixedStepsScheduler::schedule_request(
 // may get blocked if there are no requests to process
 void FixedStepsScheduler::step(const absl::Duration& timeout) {
   if (!options_.enable_schedule_overlap()) {
+    // Wait for an execution slot before admitting requests against KV capacity
+    // still owned by in-flight batches.
+    if (options_.rec_worker_max_concurrency() > 1) {
+      step_semaphore_.acquire();
+    }
     // get a new batch of requests
     ScheduleResult result = schedule_request(timeout);
     bool all_empty =
@@ -373,6 +383,9 @@ void FixedStepsScheduler::step(const absl::Duration& timeout) {
                     result.batches.end(),
                     [](const Batch& one_batch) { return one_batch.empty(); });
     if (all_empty) {
+      if (options_.rec_worker_max_concurrency() > 1) {
+        step_semaphore_.release();
+      }
       return;
     }
 
@@ -425,7 +438,6 @@ void FixedStepsScheduler::step(const absl::Duration& timeout) {
     };
 
     if (options_.rec_worker_max_concurrency() > 1) {
-      step_semaphore_.acquire();
       step_threadpool_->schedule(function);
     } else {
       function();
@@ -483,6 +495,15 @@ FixedStepsScheduler::OneRecXAttentionSchedulerPipeline::create_batches(
       scheduler.running_sequences_,
       scheduler.running_sequences_budgets_,
       scheduler.kv_cache_manager_->get_swap_block_transfer_infos());
+}
+
+size_t FixedStepsScheduler::OneRecXAttentionSchedulerPipeline::
+    max_prefill_requests_per_step(const FixedStepsScheduler& scheduler) const {
+  // Dispatch queued requests across pipeline instances instead of merging them
+  // into batches that replace each instance's decoder graphs and KV buffers.
+  return scheduler.options_.rec_worker_max_concurrency() > 1
+             ? 1
+             : std::numeric_limits<size_t>::max();
 }
 
 bool FixedStepsScheduler::OneRecXAttentionSchedulerPipeline::allocate_kv_cache(

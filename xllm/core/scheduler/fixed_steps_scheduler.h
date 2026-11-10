@@ -71,6 +71,10 @@ class FixedStepsScheduler final : public ContinuousScheduler {
     virtual std::vector<Batch> create_batches(FixedStepsScheduler& scheduler,
                                               BatchFactory* batch_factory) = 0;
     virtual bool requires_kv_cache() const = 0;
+    virtual size_t max_prefill_requests_per_step(
+        const FixedStepsScheduler& /*scheduler*/) const {
+      return std::numeric_limits<size_t>::max();
+    }
     // Allocate KV cache for sequence, implemented by each pipeline
     virtual bool allocate_kv_cache(KVCacheManager* kv_cache_manager,
                                    Sequence* sequence) = 0;
@@ -101,6 +105,8 @@ class FixedStepsScheduler final : public ContinuousScheduler {
     std::vector<Batch> create_batches(FixedStepsScheduler& scheduler,
                                       BatchFactory* batch_factory) override;
     bool requires_kv_cache() const override { return true; }
+    size_t max_prefill_requests_per_step(
+        const FixedStepsScheduler& scheduler) const override;
     bool allocate_kv_cache(KVCacheManager* kv_cache_manager,
                            Sequence* sequence) override;
   };

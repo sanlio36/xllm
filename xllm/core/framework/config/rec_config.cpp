@@ -80,6 +80,18 @@ DEFINE_uint32(rec_worker_max_concurrency,
               "Concurrency for rec worker parallel execution. Less than or "
               "equal to 1 means disable concurrent rec worker.");
 
+DEFINE_bool(enable_onerec_multistream_core_split,
+            false,
+            "Limit each OneRec pipeline stream to a fraction of NPU cores.");
+DEFINE_double(
+    onerec_multistream_core_ratio,
+    0.5,
+    "Fraction of Cube and Vector cores per OneRec stream, in (0, 1].");
+DEFINE_bool(enable_multistream_perf_mode,
+            false,
+            "Disable optional OneRec diagnostic synchronizations for "
+            "multistream execution.");
+
 namespace xllm {
 
 void RecConfig::from_flags() {
@@ -96,6 +108,9 @@ void RecConfig::from_flags() {
   XLLM_CONFIG_ASSIGN_FROM_FLAG(total_conversion_threshold);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(request_queue_size);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(rec_worker_max_concurrency);
+  XLLM_CONFIG_ASSIGN_FROM_FLAG(enable_onerec_multistream_core_split);
+  XLLM_CONFIG_ASSIGN_FROM_FLAG(onerec_multistream_core_ratio);
+  XLLM_CONFIG_ASSIGN_FROM_FLAG(enable_multistream_perf_mode);
 }
 
 void RecConfig::from_json(const JsonReader& json) {
@@ -112,6 +127,9 @@ void RecConfig::from_json(const JsonReader& json) {
   XLLM_CONFIG_ASSIGN_FROM_JSON(total_conversion_threshold);
   XLLM_CONFIG_ASSIGN_FROM_JSON(request_queue_size);
   XLLM_CONFIG_ASSIGN_FROM_JSON(rec_worker_max_concurrency);
+  XLLM_CONFIG_ASSIGN_FROM_JSON(enable_onerec_multistream_core_split);
+  XLLM_CONFIG_ASSIGN_FROM_JSON(onerec_multistream_core_ratio);
+  XLLM_CONFIG_ASSIGN_FROM_JSON(enable_multistream_perf_mode);
 }
 
 void RecConfig::append_config_json(nlohmann::ordered_json& config_json) const {
@@ -142,6 +160,12 @@ void RecConfig::append_config_json(nlohmann::ordered_json& config_json) const {
       config_json, default_config, request_queue_size);
   APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
       config_json, default_config, rec_worker_max_concurrency);
+  APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
+      config_json, default_config, enable_onerec_multistream_core_split);
+  APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
+      config_json, default_config, onerec_multistream_core_ratio);
+  APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
+      config_json, default_config, enable_multistream_perf_mode);
 }
 
 RecConfig& RecConfig::get_instance() {

@@ -79,6 +79,29 @@ int32_t get_onerec_decode_round(const OneRecXAttentionParams& params) {
       static_cast<int32_t>(params.generated_tokens.front().size()) - 1, 0);
 }
 
+#if defined(USE_NPU)
+void configure_onerec_stream_resource_limit(int32_t device_id,
+                                            aclrtStream stream,
+                                            double ratio) {
+  auto core_limit = [device_id, ratio](aclrtDevAttr attr) {
+    int64_t count = 0;
+    CHECK_EQ(aclrtGetDeviceInfo(static_cast<uint32_t>(device_id), attr, &count),
+             ACL_SUCCESS);
+    CHECK_GT(count, 0);
+    return std::max<uint32_t>(1,
+                              static_cast<uint32_t>(std::floor(count * ratio)));
+  };
+  const uint32_t cube = core_limit(ACL_DEV_ATTR_CUBE_CORE_NUM);
+  const uint32_t vector = core_limit(ACL_DEV_ATTR_VECTOR_CORE_NUM);
+  CHECK_EQ(aclrtSetStreamResLimit(stream, ACL_RT_DEV_RES_CUBE_CORE, cube),
+           ACL_SUCCESS);
+  CHECK_EQ(aclrtSetStreamResLimit(stream, ACL_RT_DEV_RES_VECTOR_CORE, vector),
+           ACL_SUCCESS);
+  LOG(INFO) << "OneRec stream core limits: cube=" << cube
+            << ", vector=" << vector << ", ratio=" << ratio;
+}
+#endif
+
 bool enable_onerec_selected_token_cpu_check() {
   return util::get_bool_env("XLLM_DEBUG_ONEREC_SELECTED_TOKEN_CPU_CHECK",
                             false) &&
@@ -87,7 +110,8 @@ bool enable_onerec_selected_token_cpu_check() {
 }
 
 bool enable_onerec_xattention_stage_timing() {
-  return util::get_bool_env("XLLM_DEBUG_ONEREC_XATTN_STAGE_TIMING", false);
+  return !RecConfig::get_instance().enable_multistream_perf_mode() &&
+         util::get_bool_env("XLLM_DEBUG_ONEREC_XATTN_STAGE_TIMING", false);
 }
 
 #if defined(USE_NPU)
@@ -3025,6 +3049,16 @@ bool RecWorkerImpl::init_model(ModelContext& context) {
   // Create concurrent pipeline (not base class pipeline)
   auto pipeline_type = get_rec_pipeline_type(rec_model_kind_);
 
+  const auto& rec_config = RecConfig::get_instance();
+  if (rec_config.enable_onerec_multistream_core_split()) {
+    CHECK_EQ(model_type, "onerec");
+    CHECK_GT(options_.rec_worker_max_concurrency(), 0)
+        << "OneRec core splitting requires at least one pipeline.";
+    CHECK(std::isfinite(rec_config.onerec_multistream_core_ratio()) &&
+          rec_config.onerec_multistream_core_ratio() > 0.0 &&
+          rec_config.onerec_multistream_core_ratio() <= 1.0);
+  }
+
   // Reserve space for model instances
   work_pipelines_.reserve(options_.rec_worker_max_concurrency());
   for (size_t i = 0; i < options_.rec_worker_max_concurrency(); ++i) {
@@ -3032,6 +3066,15 @@ bool RecWorkerImpl::init_model(ModelContext& context) {
     auto stream = device_.get_stream_from_pool();
     runtime.stream = std::move(stream);
     auto stream_guard = runtime.stream->set_stream_guard();
+
+#if defined(USE_NPU)
+    if (rec_config.enable_onerec_multistream_core_split()) {
+      configure_onerec_stream_resource_limit(
+          device_.index(),
+          c10_npu::getCurrentNPUStream(device_.index()).stream(),
+          rec_config.onerec_multistream_core_ratio());
+    }
+#endif
 
     runtime.context =
         std::make_unique<ModelContext>(context.get_parallel_args(),
@@ -3190,6 +3233,13 @@ folly::SemiFuture<std::optional<ForwardOutput>> RecWorkerImpl::step_async(
         auto stream_guard =
             work_pipelines_[index]->runtime().stream->set_stream_guard();
 
+#if defined(USE_NPU)
+        if (RecConfig::get_instance().enable_onerec_multistream_core_split()) {
+          CHECK_EQ(aclrtUseStreamResInCurrentThread(
+                       c10_npu::getCurrentNPUStream(device_.index()).stream()),
+                   ACL_SUCCESS);
+        }
+#endif
         ForwardInput input_on_device;
         work_pipelines_[index]->prepare_work_before_execute(input,
                                                             input_on_device);
