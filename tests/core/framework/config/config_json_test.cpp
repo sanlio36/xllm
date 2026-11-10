@@ -31,6 +31,7 @@ limitations under the License.
 #include "core/framework/config/kv_cache_store_config.h"
 #include "core/framework/config/model_config.h"
 #include "core/framework/config/parallel_config.h"
+#include "core/framework/config/rec_config.h"
 #include "core/framework/config/scheduler_config.h"
 #include "core/framework/config/speculative_config.h"
 
@@ -137,6 +138,39 @@ TEST(GraphCaptureConfigTest, RejectsUnsupportedPlatform) {
   EXPECT_DEATH(config.validate(), "only supported on NPU");
 }
 #endif
+
+TEST(RecConfigJsonTest, OneRecGraphBatchSizeFlagsJsonAndHelp) {
+  google::FlagSaver flag_saver;
+  EXPECT_EQ(RecConfig().onerec_graph_max_batch_size(), 2);
+  {
+    google::FlagSaver flag_saver;
+    google::SetCommandLineOption("onerec_graph_max_batch_size", "4");
+    RecConfig config;
+    config.from_flags();
+    EXPECT_EQ(config.onerec_graph_max_batch_size(), 4);
+    const auto& names = RecConfig::option_category().option_names;
+    EXPECT_NE(
+        std::find(names.begin(), names.end(), "onerec_graph_max_batch_size"),
+        names.end());
+  }
+  RecConfig json_config;
+  json_config.from_json(config::parse_json_string(
+      R"json({"onerec_graph_max_batch_size":3})json"));
+  EXPECT_EQ(json_config.onerec_graph_max_batch_size(), 3);
+  nlohmann::ordered_json output;
+  json_config.append_config_json(output);
+  EXPECT_EQ(output.at("onerec_graph_max_batch_size").get<int32_t>(), 3);
+}
+
+TEST(RecConfigJsonTest, RejectsNonpositiveOneRecGraphBatchSize) {
+  google::FlagSaver flag_saver;
+  google::SetCommandLineOption("config_json_file", "");
+  for (const std::string value : {"0", "-1"}) {
+    google::SetCommandLineOption("onerec_graph_max_batch_size", value.c_str());
+    EXPECT_DEATH(RecConfig().initialize(),
+                 "onerec_graph_max_batch_size must be positive");
+  }
+}
 
 TEST(ModelConfigJsonTest, SwaBoundedReplayFlagAndHelp) {
   google::FlagSaver flag_saver;

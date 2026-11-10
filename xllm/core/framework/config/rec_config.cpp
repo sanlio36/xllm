@@ -15,6 +15,8 @@ limitations under the License.
 
 #include "core/framework/config/rec_config.h"
 
+#include <glog/logging.h>
+
 #include "core/common/global_flags.h"
 #include "core/framework/config/config_utils.h"
 
@@ -80,6 +82,15 @@ DEFINE_uint32(rec_worker_max_concurrency,
               "Concurrency for rec worker parallel execution. Less than or "
               "equal to 1 means disable concurrent rec worker.");
 
+DEFINE_bool(
+    enable_onerec_prefill_acl_graph,
+    false,
+    "Capture OneRec decoder prefill with ACL graph when graphs are enabled.");
+DEFINE_int32(onerec_graph_max_batch_size,
+             2,
+             "Maximum OneRec request batch size for ACL graphs. Retain graphs "
+             "for batch sizes 1 through this limit, captured on demand. "
+             "Must be positive; also limits OneRec graph-mode batching.");
 DEFINE_bool(enable_onerec_multistream_core_split,
             false,
             "Limit each OneRec pipeline stream to a fraction of NPU cores.");
@@ -108,6 +119,8 @@ void RecConfig::from_flags() {
   XLLM_CONFIG_ASSIGN_FROM_FLAG(total_conversion_threshold);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(request_queue_size);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(rec_worker_max_concurrency);
+  XLLM_CONFIG_ASSIGN_FROM_FLAG(enable_onerec_prefill_acl_graph);
+  XLLM_CONFIG_ASSIGN_FROM_FLAG(onerec_graph_max_batch_size);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(enable_onerec_multistream_core_split);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(onerec_multistream_core_ratio);
   XLLM_CONFIG_ASSIGN_FROM_FLAG(enable_multistream_perf_mode);
@@ -127,6 +140,8 @@ void RecConfig::from_json(const JsonReader& json) {
   XLLM_CONFIG_ASSIGN_FROM_JSON(total_conversion_threshold);
   XLLM_CONFIG_ASSIGN_FROM_JSON(request_queue_size);
   XLLM_CONFIG_ASSIGN_FROM_JSON(rec_worker_max_concurrency);
+  XLLM_CONFIG_ASSIGN_FROM_JSON(enable_onerec_prefill_acl_graph);
+  XLLM_CONFIG_ASSIGN_FROM_JSON(onerec_graph_max_batch_size);
   XLLM_CONFIG_ASSIGN_FROM_JSON(enable_onerec_multistream_core_split);
   XLLM_CONFIG_ASSIGN_FROM_JSON(onerec_multistream_core_ratio);
   XLLM_CONFIG_ASSIGN_FROM_JSON(enable_multistream_perf_mode);
@@ -161,6 +176,10 @@ void RecConfig::append_config_json(nlohmann::ordered_json& config_json) const {
   APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
       config_json, default_config, rec_worker_max_concurrency);
   APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
+      config_json, default_config, enable_onerec_prefill_acl_graph);
+  APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
+      config_json, default_config, onerec_graph_max_batch_size);
+  APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
       config_json, default_config, enable_onerec_multistream_core_split);
   APPEND_CONFIG_JSON_VALUE_IF_NOT_DEFAULT(
       config_json, default_config, onerec_multistream_core_ratio);
@@ -178,6 +197,8 @@ void RecConfig::initialize() {
   if (const auto& json_config = config::get_parsed_json_config()) {
     from_json(*json_config);
   }
+  CHECK_GT(onerec_graph_max_batch_size(), 0)
+      << "onerec_graph_max_batch_size must be positive";
 }
 
 }  // namespace xllm

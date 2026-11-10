@@ -196,6 +196,13 @@ class RecWorkerImpl : public LLMWorkerImpl {
     std::unique_ptr<RecConstrainedDecoding> constrained_decoding_;
     std::unique_ptr<ThreadPool> filter_mask_threadpool_;
     RecConstraintDeviceTensors constraint_device_tensors_;
+    struct BatchCaches {
+      std::vector<torch::Tensor> shared_k;
+      std::vector<torch::Tensor> shared_v;
+      std::vector<torch::Tensor> cross_k;
+      std::vector<torch::Tensor> cross_v;
+    };
+    std::vector<BatchCaches> batch_caches_;
     std::vector<torch::Tensor> cached_unshared_k_caches_;
     std::vector<torch::Tensor> cached_unshared_v_caches_;
     int32_t max_seqs_per_batch_ = 0;

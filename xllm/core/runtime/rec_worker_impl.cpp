@@ -896,6 +896,12 @@ RecWorkerImpl::OneRecXAttentionWorkPipeline::OneRecXAttentionWorkPipeline(
           /*cpu_binding=*/false,
           /*pool_name=*/"OneRecXAttentionWorkPipeline.filter_mask")) {
   max_seqs_per_batch_ = runtime_.worker.options_.max_seqs_per_batch();
+  batch_caches_.resize(
+      runtime_.worker.options_.enable_graph()
+          ? static_cast<size_t>(
+                RecConfig::get_instance().onerec_graph_max_batch_size()) +
+                1
+          : 1);
   beam_width_ = std::max<int32_t>(1, runtime_.worker.options_.beam_width());
   max_decode_step_ =
       std::max<int32_t>(0, get_rec_multi_round_decode_rounds() - 1);
@@ -1245,6 +1251,10 @@ void RecWorkerImpl::OneRecXAttentionWorkPipeline::prepare_work_before_execute(
       onerec_params.bs > 0 ? onerec_params.bs
                            : inputs.input_params.meta.num_sequences,
       1);
+  auto& batch_caches =
+      batch_caches_[static_cast<size_t>(batch_size) < batch_caches_.size()
+                        ? batch_size
+                        : 0];
   int64_t shared_kv_tokens = 0;
   if (onerec_params.decoder_context_embedding.defined()) {
     const int64_t hidden_size =
@@ -1264,38 +1274,39 @@ void RecWorkerImpl::OneRecXAttentionWorkPipeline::prepare_work_before_execute(
                         .dtype(runtime_.worker.dtype())
                         .device(runtime_.worker.device());
 
-  onerec_params.shared_k_caches.clear();
-  onerec_params.shared_v_caches.clear();
-  onerec_params.shared_k_caches.reserve(decoder_layers);
-  onerec_params.shared_v_caches.reserve(decoder_layers);
-  for (int32_t layer_id = 0; layer_id < decoder_layers; ++layer_id) {
-    onerec_params.shared_k_caches.emplace_back(
-        torch::zeros({shared_kv_tokens,
-                      std::max<int64_t>(local_kv_heads, 1),
-                      std::max<int64_t>(head_dim, 1)},
-                     fp_options));
-    onerec_params.shared_v_caches.emplace_back(
-        torch::zeros({shared_kv_tokens,
-                      std::max<int64_t>(local_kv_heads, 1),
-                      std::max<int64_t>(head_dim, 1)},
-                     fp_options));
-  }
+  // Each pipeline owns these buffers across requests. Both decoder graphs and
+  // cache selection must refer to the same storage throughout a request.
+  auto prepare_caches = [&](std::vector<torch::Tensor>& caches,
+                            const std::vector<int64_t>& shape) {
+    caches.resize(decoder_layers);
+    for (auto& cache : caches) {
+      if (!cache.defined() || cache.sizes() != torch::IntArrayRef(shape)) {
+        cache = torch::zeros(shape, fp_options);
+      } else {
+        cache.zero_();
+      }
+    }
+  };
+  const std::vector<int64_t> shared_shape = {
+      shared_kv_tokens,
+      std::max<int64_t>(local_kv_heads, 1),
+      std::max<int64_t>(head_dim, 1)};
+  prepare_caches(batch_caches.shared_k, shared_shape);
+  prepare_caches(batch_caches.shared_v, shared_shape);
+  onerec_params.shared_k_caches = batch_caches.shared_k;
+  onerec_params.shared_v_caches = batch_caches.shared_v;
 #if defined(USE_NPU)
   constexpr int64_t kCrossBlockSize = 128;
   const int64_t cross_blocks_per_request =
       (onerec_params.encoder_max_seq_len + kCrossBlockSize - 1) /
       kCrossBlockSize;
   const int64_t cross_blocks = batch_size * cross_blocks_per_request;
-  onerec_params.cross_k_caches.clear();
-  onerec_params.cross_v_caches.clear();
-  onerec_params.cross_k_caches.reserve(decoder_layers);
-  onerec_params.cross_v_caches.reserve(decoder_layers);
-  for (int32_t layer_id = 0; layer_id < decoder_layers; ++layer_id) {
-    onerec_params.cross_k_caches.emplace_back(torch::zeros(
-        {cross_blocks, kCrossBlockSize, local_kv_heads, head_dim}, fp_options));
-    onerec_params.cross_v_caches.emplace_back(torch::zeros(
-        {cross_blocks, kCrossBlockSize, local_kv_heads, head_dim}, fp_options));
-  }
+  const std::vector<int64_t> cross_shape = {
+      cross_blocks, kCrossBlockSize, local_kv_heads, head_dim};
+  prepare_caches(batch_caches.cross_k, cross_shape);
+  prepare_caches(batch_caches.cross_v, cross_shape);
+  onerec_params.cross_k_caches = batch_caches.cross_k;
+  onerec_params.cross_v_caches = batch_caches.cross_v;
   onerec_params.cross_block_tables =
       torch::arange(cross_blocks,
                     torch::TensorOptions()
@@ -1893,7 +1904,7 @@ std::optional<ForwardOutput> RecWorkerImpl::OneRecXAttentionWorkPipeline::step(
       beam_tensors.out_token_ids.copy_(top_tokens);
       beam_tensors.out_log_probs.copy_(top_logprobs);
       beam_tensors.out_seqgroup.select(/*dim=*/2, /*index=*/0)
-          .copy_(top_tokens.reshape({-1}));
+          .copy_(top_tokens.reshape({batch_size, beam_width}));
     } else if (final_round && requested_result_width != beam_width) {
       top_tokens = result->sample_output.top_tokens.to(torch::kInt32);
       top_logprobs = result->sample_output.top_logprobs;

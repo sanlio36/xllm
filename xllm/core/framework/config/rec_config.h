@@ -53,6 +53,8 @@ class RecConfig final {
          "total_conversion_threshold",
          "request_queue_size",
          "rec_worker_max_concurrency",
+         "enable_onerec_prefill_acl_graph",
+         "onerec_graph_max_batch_size",
          "enable_onerec_multistream_core_split",
          "onerec_multistream_core_ratio",
          "enable_multistream_perf_mode"}};
@@ -84,6 +86,10 @@ class RecConfig final {
   PROPERTY(int32_t, request_queue_size) = 100000;
 
   PROPERTY(uint32_t, rec_worker_max_concurrency) = 1;
+
+  PROPERTY(bool, enable_onerec_prefill_acl_graph) = false;
+
+  PROPERTY(int32_t, onerec_graph_max_batch_size) = 2;
 
   PROPERTY(bool, enable_onerec_multistream_core_split) = false;
 

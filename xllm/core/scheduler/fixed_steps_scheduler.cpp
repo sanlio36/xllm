@@ -32,6 +32,7 @@ limitations under the License.
 #include "common/metrics.h"
 #include "common/types.h"
 #include "core/common/global_flags.h"
+#include "core/framework/config/execution_config.h"
 #include "core/framework/config/rec_config.h"
 #include "core/framework/config/scheduler_config.h"
 #include "distributed_runtime/engine.h"
@@ -499,8 +500,11 @@ FixedStepsScheduler::OneRecXAttentionSchedulerPipeline::create_batches(
 
 size_t FixedStepsScheduler::OneRecXAttentionSchedulerPipeline::
     max_prefill_requests_per_step(const FixedStepsScheduler& scheduler) const {
-  // Dispatch queued requests across pipeline instances instead of merging them
-  // into batches that replace each instance's decoder graphs and KV buffers.
+  // Keep graph batches within the retained graph and buffer sizes.
+  if (ExecutionConfig::get_instance().enable_graph()) {
+    return RecConfig::get_instance().onerec_graph_max_batch_size();
+  }
+  // Eager pipelines dispatch queued requests across execution slots.
   return scheduler.options_.rec_worker_max_concurrency() > 1
              ? 1
              : std::numeric_limits<size_t>::max();

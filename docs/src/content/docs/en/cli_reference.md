@@ -297,6 +297,7 @@ DeepSeek-V4.1's separate PCP path (`cp_size>1`) is currently unsupported.
 | `total_conversion_threshold` | `int32` | `1000` | Maximum total number of items emitted in one REC response. |
 | `request_queue_size` | `int32` | `100000` | Scheduler request queue size. |
 | `rec_worker_max_concurrency` | `uint32` | `1` | Concurrency for Rec worker parallel execution. Values less than or equal to `1` disable concurrent Rec workers. |
+| `enable_onerec_prefill_acl_graph` | `bool` | `false` | Capture OneRec decoder prefill when ACL graphs are enabled. |
 | `enable_onerec_multistream_core_split` | `bool` | `false` | Limit NPU cores for every OneRec pipeline stream, with any positive `rec_worker_max_concurrency`. |
 | `onerec_multistream_core_ratio` | `double` | `0.5` | Fraction of Cube and Vector cores per stream, in `(0, 1]`. Set explicitly; for example, use `0.25` with four pipelines. Core counts are rounded down, with a minimum of one core of each type. |
 | `enable_multistream_perf_mode` | `bool` | `false` | Disable optional OneRec diagnostic synchronizations. |

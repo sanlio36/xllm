@@ -21,6 +21,10 @@ limitations under the License.
 #include "platform/device.h"
 #include "platform/platform.h"
 
+#if defined(USE_NPU)
+#include "core/runtime/onerec_acl_graph_executor.h"
+#endif
+
 namespace xllm {
 
 Executor::Executor(CausalLM* model,
@@ -28,6 +32,14 @@ Executor::Executor(CausalLM* model,
                    const torch::Device& device,
                    const runtime::Options& options) {
   const auto& model_config = ModelConfig::get_instance();
+#if defined(USE_NPU)
+  if (options.enable_graph() && args.model_type() == "onerec" &&
+      !ModelConfig::is_python_model_impl(model_config.model_impl())) {
+    impl_ = std::make_unique<npu::OneRecAclGraphExecutor>(
+        model, args, device, options);
+    return;
+  }
+#endif
   std::string backend;
   if (ModelConfig::is_python_model_impl(model_config.model_impl())) {
     backend = "python";

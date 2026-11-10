@@ -25,6 +25,7 @@ limitations under the License.
 #include <utility>
 #include <vector>
 
+#include "core/framework/config/rec_config.h"
 #include "core/framework/model/rec_causal_lm.h"
 #include "models/model_registry.h"
 #include "models/rec/npu/onerec_npu_impl.h"
@@ -34,7 +35,11 @@ namespace xllm {
 
 class OneRecModelImpl final : public torch::nn::Module {
  public:
-  explicit OneRecModelImpl(const ModelContext& context) {
+  explicit OneRecModelImpl(const ModelContext& context)
+      : encoder_graph_outputs_(
+            static_cast<size_t>(
+                RecConfig::get_instance().onerec_graph_max_batch_size()) +
+            1) {
     hidden_size_ = context.get_model_args().hidden_size();
     options_ = context.get_tensor_options();
     shared_ = register_module("shared", layer::WordEmbedding(context));
@@ -74,7 +79,26 @@ class OneRecModelImpl final : public torch::nn::Module {
         }
         {
           std::lock_guard<std::mutex> lock(encoder_output_mutex_);
-          encoder_output_ = cached_encoder_output;
+          const int32_t batch_size = onerec_params->bs;
+          auto& graph_output =
+              encoder_graph_outputs_[input_params.enable_graph &&
+                                             batch_size > 0 &&
+                                             static_cast<size_t>(batch_size) <
+                                                 encoder_graph_outputs_.size()
+                                         ? batch_size
+                                         : 0];
+          // Decoder graphs capture this address. Refresh values in place for
+          // compatible requests instead of replacing the captured storage.
+          if (input_params.enable_graph && graph_output.defined() &&
+              graph_output.sizes() == cached_encoder_output.sizes() &&
+              graph_output.options().type_equal(
+                  cached_encoder_output.options())) {
+            graph_output.copy_(cached_encoder_output);
+          } else {
+            graph_output = cached_encoder_output;
+          }
+          encoder_output_ = graph_output;
+          cached_encoder_output = encoder_output_;
         }
         return ModelOutput(cached_encoder_output);
       }
@@ -249,6 +273,7 @@ class OneRecModelImpl final : public torch::nn::Module {
   OneRecStack encoder_{nullptr};
   OneRecStack decoder_{nullptr};
   torch::Tensor encoder_output_;
+  std::vector<torch::Tensor> encoder_graph_outputs_;
   std::mutex encoder_output_mutex_;
 };
 TORCH_MODULE(OneRecModel);

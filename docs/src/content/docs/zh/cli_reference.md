@@ -295,6 +295,7 @@ DeepSeek-V4.1 的另一套 PCP 路径（`cp_size>1`）目前尚未支持。
 | `total_conversion_threshold` | `int32` | `1000` | 单个 REC response 最多输出的 item 总数。 |
 | `request_queue_size` | `int32` | `100000` | scheduler request queue 大小。 |
 | `rec_worker_max_concurrency` | `uint32` | `1` | Rec worker 并行执行并发度；小于等于 `1` 表示禁用并发 Rec worker。 |
+| `enable_onerec_prefill_acl_graph` | `bool` | `false` | 启用图模式时捕获 OneRec decoder prefill。 |
 | `enable_onerec_multistream_core_split` | `bool` | `false` | 为每个 OneRec 实例的执行流设置 NPU 分核，支持任意正数 `rec_worker_max_concurrency`。 |
 | `onerec_multistream_core_ratio` | `double` | `0.5` | 每条流使用的 Cube/Vector 核比例，范围 `(0, 1]`，需显式设置；例如四实例使用 `0.25`。核数向下取整，每种核至少一个。 |
 | `enable_multistream_perf_mode` | `bool` | `false` | 禁用 OneRec 可选诊断同步，支持多流执行。 |
