@@ -24,6 +24,9 @@ limitations under the License.
 
 #include "core/distributed_runtime/dit_master.h"
 #include "core/distributed_runtime/llm_master.h"
+#if defined(ENABLE_ONEREC)
+#include "core/distributed_runtime/onerec_master.h"
+#endif
 #include "core/distributed_runtime/vlm_master.h"
 #include "core/framework/config/load_config.h"
 
@@ -31,6 +34,11 @@ namespace xllm {
 
 std::unique_ptr<Master> create_master(const std::string& backend,
                                       const Options& options) {
+#if defined(ENABLE_ONEREC)
+  if (backend == "rec") {
+    return std::make_unique<OneRecMaster>(options);
+  }
+#endif
   if (backend == "llm") {
     return std::make_unique<LLMMaster>(options);
   }

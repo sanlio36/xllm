@@ -147,6 +147,7 @@ cc_library(
     master.cpp
     master_manager.cpp
     master_factory.cpp
+    $<$<BOOL:${ENABLE_ONEREC}>:onerec_master.cpp>
     vlm_master.cpp
     dit_master.cpp
   DEPS
