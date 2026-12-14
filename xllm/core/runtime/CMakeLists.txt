@@ -72,6 +72,7 @@ cc_library(
     vlm_executor_impl.cpp
     graph_execution_input.cpp
     dit_executor.cpp
+    $<$<BOOL:${ENABLE_ONEREC}>:onerec_generation.cpp>
     $<$<BOOL:${USE_NPU}>:acl_graph_executor_impl.cpp>
     $<$<BOOL:${USE_NPU}>:acl_graph_persistent_param.cpp>
     $<$<BOOL:${USE_MLU}>:mlu_graph_executor_impl.cpp>
