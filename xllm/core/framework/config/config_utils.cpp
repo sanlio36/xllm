@@ -31,6 +31,9 @@ limitations under the License.
 #include "core/framework/config/disagg_pd_config.h"
 #include "core/framework/config/distributed_config.h"
 #include "core/framework/config/dit_config.h"
+#if defined(ENABLE_ONEREC)
+#include "core/framework/config/onerec_config.h"
+#endif
 #include "core/framework/config/eplb_config.h"
 #include "core/framework/config/execution_config.h"
 #include "core/framework/config/kernel_config.h"
@@ -131,6 +134,9 @@ nlohmann::ordered_json build_startup_config_json() {
   ExecutionConfig::get_instance().append_config_json(config_json);
   KernelConfig::get_instance().append_config_json(config_json);
   DiTConfig::get_instance().append_config_json(config_json);
+#if defined(ENABLE_ONEREC)
+  OneRecConfig::get_instance().append_config_json(config_json);
+#endif
 
   return config_json;
 }

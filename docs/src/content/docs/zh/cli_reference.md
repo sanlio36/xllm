@@ -37,7 +37,7 @@ xLLM 使用 gflags 管理服务启动参数。`--model <PATH>` 是唯一必填�
 |:---------|:-----|:-------|:---------|
 | `model_id` | `string` | `""` | Hugging Face 模型名称，非路径。 |
 | `model` | `string` | `""` | Hugging Face 模型名称或模型路径。 |
-| `backend` | `string` | `""` | 后端模型类型；`llm` 表示纯文本模型，`vlm` 表示多模态模型，`dit` 表示扩散模型。 |
+| `backend` | `string` | `""` | 后端模型类型；`llm` 表示纯文本模型，`vlm` 表示多模态模型，`dit` 表示扩散模型，`rec` 表示可选的 OneRec NPU 后端。 |
 | `task` | `string` | `"generate"` | 模型任务类型，例如 `generate`、`embed`、`mm_embed`。 |
 | `enable_return_embedding_modality_tags` | `bool` | `false` | 是否在完整序列 embedding 中返回每个 token 的 modality tag。 |
 | `limit_image_per_prompt` | `int32` | `8` | 每个 prompt 允许的最大图片数量，仅用于多模态模型。 |
@@ -281,3 +281,22 @@ xLLM 使用 gflags 管理服务启动参数。`--model <PATH>` 是唯一必填�
 | `dit_sparse_attention_sparse_start_step` | `int64` | `0` | 开始使用 sparse attention 的 step 索引；此前的 step 使用 dense attention。 |
 | `dit_sparse_attention_version` | `string` | `"rain_fusion"` | sparse attention 版本：`rain_fusion`（frame-pairing + `aclnnRainFusionAttention`）或 `sparse_attention`（block-decompose + `aclnnBlockSparseAttention`）。 |
 | `dit_sparse_attention_mask_refresh_steps` | `int64` | `1` | 每 N 个 diffusion step 重新计算一次 block sparse mask；`1` 表示每步都算，值越大 mask 复用越久。 |
+
+## OneRecConfig
+
+仅在 NPU 构建启用 `ENABLE_ONEREC=ON` 且使用 `backend=rec` 时适用。
+
+| 参数名称 | 类型 | 默认值 | 参数含义 |
+|:---------|:-----|:-------|:---------|
+| `beam_width` | `int32` | `256` | 每轮保留的候选 SID 数量。 |
+| `max_decode_rounds` | `int32` | `3` | SID 层数，仅支持 3。 |
+| `rec_worker_max_concurrency` | `int32` | `4` | 独立 NPU 流数量，取值 1 到 16。 |
+| `enable_multistream_perf_mode` | `bool` | `true` | 每条流一次处理一个请求，保持分数稳定。 |
+| `enable_onerec_prefill_acl_graph` | `bool` | `true` | 将编码和解码预填充纳入图回放。 |
+| `onerec_graph_max_batch_size` | `int32` | `4` | 允许捕图的最大请求批量。 |
+| `enable_onerec_multistream_core_split` | `bool` | `false` | 仅限制各流资源，不改变线程级算子切分。 |
+| `onerec_multistream_core_ratio` | `double` | `0.5` | 每条限核流的 Cube 和 Vector 核配额比例，范围 (0, 1]。 |
+| `enable_rec_prefill_only` | `bool` | `false` | 旧版启动参数，生成 SID 时必须为 false。 |
+| `enable_constrained_decoding` | `bool` | `false` | 旧版启动参数，生成 SID 时必须为 false。 |
+| `enable_output_sku_logprobs` | `bool` | `false` | 旧版启动参数，生成 SID 时必须为 false。 |
+| `enable_convert_tokens_to_item` | `bool` | `false` | 旧版启动参数，生成 SID 时必须为 false。 |

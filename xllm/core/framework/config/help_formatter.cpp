@@ -18,6 +18,9 @@ limitations under the License.
 #include "core/framework/config/disagg_pd_config.h"
 #include "core/framework/config/distributed_config.h"
 #include "core/framework/config/dit_config.h"
+#if defined(ENABLE_ONEREC)
+#include "core/framework/config/onerec_config.h"
+#endif
 #include "core/framework/config/eplb_config.h"
 #include "core/framework/config/execution_config.h"
 #include "core/framework/config/kernel_config.h"
@@ -61,6 +64,9 @@ const std::vector<OptionCategory>& HelpFormatter::option_categories() {
       ExecutionConfig::option_category(),
       KernelConfig::option_category(),
       DiTConfig::option_category(),
+#if defined(ENABLE_ONEREC)
+      OneRecConfig::option_category(),
+#endif
   };
   return kOptionCategories;
 }

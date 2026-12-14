@@ -56,6 +56,10 @@ cc_library(
     :util
 )
 
+if(ENABLE_ONEREC)
+  target_sources(config PRIVATE onerec_config.cpp)
+endif()
+
 # Startup validation queries registered model capabilities. Keep it separate
 # from the base config target, which the models target already depends on.
 cc_library(

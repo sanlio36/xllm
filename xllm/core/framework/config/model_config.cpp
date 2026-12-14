@@ -35,7 +35,8 @@ DEFINE_string(
     backend,
     "",
     "Choose the backend model type. 'llm' for text-only, "
-    "'vlm' for multimodal (text and images), 'dit' for diffusion models.");
+    "'vlm' for multimodal (text and images), 'dit' for diffusion models, "
+    "'rec' for OneRec (requires ENABLE_ONEREC).");
 
 DEFINE_string(model_impl,
               "",

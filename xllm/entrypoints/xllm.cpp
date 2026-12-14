@@ -46,6 +46,9 @@ namespace py = pybind11;
 #include "core/framework/config/disagg_pd_config.h"
 #include "core/framework/config/distributed_config.h"
 #include "core/framework/config/dit_config.h"
+#if defined(ENABLE_ONEREC)
+#include "core/framework/config/onerec_config.h"
+#endif
 #include "core/framework/config/eplb_config.h"
 #include "core/framework/config/execution_config.h"
 #include "core/framework/config/help_formatter.h"
@@ -100,6 +103,9 @@ void initialize_configs() {
   DisaggPDConfig::get_instance().initialize();
   DistributedConfig::get_instance().initialize();
   DiTConfig::get_instance().initialize();
+#if defined(ENABLE_ONEREC)
+  OneRecConfig::get_instance().initialize();
+#endif
   EPLBConfig::get_instance().initialize(eplb_input);
   ExecutionConfig::get_instance().initialize();
   KernelConfig::get_instance().initialize();

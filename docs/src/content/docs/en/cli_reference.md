@@ -37,7 +37,7 @@ xLLM uses gflags to manage service startup parameters. `--model <PATH>` is the o
 |:----------|:-----|:--------|:------------|
 | `model_id` | `string` | `""` | Hugging Face model name, not a path. |
 | `model` | `string` | `""` | Hugging Face model name or model path. |
-| `backend` | `string` | `""` | Backend model type: `llm` for text-only models, `vlm` for multimodal models, or `dit` for diffusion models. |
+| `backend` | `string` | `""` | Backend model type: `llm` for text-only models, `vlm` for multimodal models, `dit` for diffusion models, or `rec` for the optional OneRec NPU backend. |
 | `task` | `string` | `"generate"` | Model task, for example `generate`, `embed`, or `mm_embed`. |
 | `enable_return_embedding_modality_tags` | `bool` | `false` | Whether full sequence embeddings include per-token modality tags. |
 | `limit_image_per_prompt` | `int32` | `8` | Maximum number of images per prompt. Only applies to multimodal models. |
@@ -281,3 +281,22 @@ Current support covers ordinary non-PD text inference with prefix caching enable
 | `dit_sparse_attention_sparse_start_step` | `int64` | `0` | Sparse attention step index to start sparse attention. Steps before this use dense attention. |
 | `dit_sparse_attention_version` | `string` | `"rain_fusion"` | Sparse attention version: `rain_fusion` (frame-pairing + `aclnnRainFusionAttention`) or `sparse_attention` (block-decompose + `aclnnBlockSparseAttention`). |
 | `dit_sparse_attention_mask_refresh_steps` | `int64` | `1` | Recompute the block sparse mask every N diffusion steps. `1` means every step, higher values reuse the mask longer. |
+
+## OneRecConfig
+
+Requires an NPU build with `ENABLE_ONEREC=ON` and `backend=rec`.
+
+| Parameter | Type | Default | Description |
+|:----------|:-----|:--------|:------------|
+| `beam_width` | `int32` | `256` | Number of candidate SIDs retained per step. |
+| `max_decode_rounds` | `int32` | `3` | Number of SID levels. Must be 3. |
+| `rec_worker_max_concurrency` | `int32` | `4` | Number of independent NPU streams (1 to 16). |
+| `enable_multistream_perf_mode` | `bool` | `true` | Run one request per stream to stabilize beam scores. |
+| `enable_onerec_prefill_acl_graph` | `bool` | `true` | Include encoder and decoder prefill in graph replay. |
+| `onerec_graph_max_batch_size` | `int32` | `4` | Largest request batch eligible for graph capture. |
+| `enable_onerec_multistream_core_split` | `bool` | `false` | Limit stream resources without changing thread-level tiling. |
+| `onerec_multistream_core_ratio` | `double` | `0.5` | Fraction of Cube and Vector cores per limited stream in (0, 1]. |
+| `enable_rec_prefill_only` | `bool` | `false` | Legacy compatibility option. Must be false for SID generation. |
+| `enable_constrained_decoding` | `bool` | `false` | Legacy compatibility option. Must be false for SID generation. |
+| `enable_output_sku_logprobs` | `bool` | `false` | Legacy compatibility option. Must be false for SID generation. |
+| `enable_convert_tokens_to_item` | `bool` | `false` | Legacy compatibility option. Must be false for SID generation. |
