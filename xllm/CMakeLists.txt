@@ -2,6 +2,14 @@ include(cc_binary)
 
 include_directories(.)
 
+option(ENABLE_ONEREC "Build the single-device OneRec NPU backend" OFF)
+if(ENABLE_ONEREC)
+  if(NOT USE_NPU)
+    message(FATAL_ERROR "ENABLE_ONEREC requires USE_NPU")
+  endif()
+  add_compile_definitions(ENABLE_ONEREC)
+endif()
+
 # Generate build-time version header from version.txt.
 file(READ "${CMAKE_SOURCE_DIR}/version.txt" XLLM_BUILD_VERSION_RAW)
 string(STRIP "${XLLM_BUILD_VERSION_RAW}" XLLM_BUILD_VERSION)

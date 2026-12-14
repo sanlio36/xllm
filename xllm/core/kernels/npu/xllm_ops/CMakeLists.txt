@@ -54,3 +54,18 @@ cc_library(
     ${NPU_RUNTIME_SO}
     spdlog::spdlog
 )
+
+if(ENABLE_ONEREC)
+  set(ONEREC_OPP_PATH "$ENV{ASCEND_OPP_PATH}/vendors/custom_xllm_math"
+      CACHE PATH "Installed OneRec ACLNN vendor directory")
+  foreach(op beam_search_group cache_unshared_kv cross_attention select_unshared_kv x_attention)
+    if(NOT EXISTS "${ONEREC_OPP_PATH}/op_api/include/aclnnop/aclnn_${op}.h")
+      message(FATAL_ERROR "Missing aclnn_${op}.h; set ONEREC_OPP_PATH to a OneRec-enabled vendor")
+    endif()
+  endforeach()
+  find_library(ONEREC_OP_API cust_opapi PATHS "${ONEREC_OPP_PATH}/op_api/lib"
+               NO_DEFAULT_PATH REQUIRED)
+  target_sources(xllm_ops PRIVATE onerec.cpp)
+  target_include_directories(xllm_ops SYSTEM PRIVATE "${ONEREC_OPP_PATH}/op_api/include")
+  target_link_libraries(xllm_ops PUBLIC "${ONEREC_OP_API}")
+endif()
