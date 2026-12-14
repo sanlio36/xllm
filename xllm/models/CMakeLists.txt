@@ -20,6 +20,7 @@ cc_library(
     py_model_helper.h
   SRCS
     model_registry.cpp
+    $<$<BOOL:${ENABLE_ONEREC}>:rec/onerec.cpp>
     dit/dit_model_policy.cpp
     dit/utils/lanczos_resample.cpp
     dit/py_dit_model.cpp
