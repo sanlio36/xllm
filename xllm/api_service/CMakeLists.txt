@@ -74,6 +74,7 @@ cc_library(
   SRCS
     openai_request.cpp
     api_service.cpp
+    $<$<BOOL:${ENABLE_ONEREC}>:onerec_service.cpp>
     control_service_impl.cpp
     chat_json_parser.cpp
     chat_request_decoder.cpp

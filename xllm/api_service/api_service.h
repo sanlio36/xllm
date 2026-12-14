@@ -40,6 +40,9 @@ namespace xllm {
 
 class ClosureGuard;
 class ServiceImplFactory;
+#if defined(ENABLE_ONEREC)
+class OneRecMaster;
+#endif
 
 class APIService : public proto::XllmAPIService {
   friend class ServiceImplFactory;
@@ -250,6 +253,9 @@ class APIService : public proto::XllmAPIService {
   std::string system_fingerprint_;
   ChatHttpHandler chat_completions_handler_;
   std::unique_ptr<AnthropicServiceImpl> anthropic_service_impl_;
+#if defined(ENABLE_ONEREC)
+  OneRecMaster* onerec_master_ = nullptr;
+#endif
   std::unique_ptr<CompletionServiceImpl> completion_service_impl_;
   std::unique_ptr<SampleServiceImpl> sample_service_impl_;
   std::unique_ptr<ChatServiceImpl> chat_service_impl_;

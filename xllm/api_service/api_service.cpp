@@ -32,6 +32,9 @@ limitations under the License.
 #include "api_service/anthropic_request_utils.h"
 #include "api_service/chat_json_parser.h"
 #include "api_service/chat_request_decoder.h"
+#if defined(ENABLE_ONEREC)
+#include "api_service/onerec_service.h"
+#endif
 #include "api_service/openai_http.h"
 #include "api_service/openai_request.h"
 #include "api_service/request_id.h"
@@ -210,6 +213,14 @@ void APIService::CompletionsHttp(::google::protobuf::RpcController* controller,
     return;
   }
 
+#if defined(ENABLE_ONEREC)
+  if (onerec_master_ != nullptr) {
+    api_service::serve_onerec(*onerec_master_,
+                              static_cast<brpc::Controller*>(controller),
+                              done_guard.release());
+    return;
+  }
+#endif
   auto arena = GetArenaWithCheck<CompletionCall>(response);
   auto req_pb =
       google::protobuf::Arena::CreateMessage<proto::CompletionRequest>(arena);

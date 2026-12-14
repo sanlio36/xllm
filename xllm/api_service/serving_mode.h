@@ -29,6 +29,9 @@ enum class ServingMode : int8_t {
   LLM = 0,
   VLM = 1,
   DIT = 2,
+#if defined(ENABLE_ONEREC)
+  ONEREC = 3,
+#endif
 };
 
 // Maps an engine-layer EngineType to its corresponding ServingMode.
@@ -47,6 +50,11 @@ inline ServingMode to_serving_mode(EngineType engine_type) {
 }
 
 inline ServingMode to_serving_mode(const std::string& backend) {
+#if defined(ENABLE_ONEREC)
+  if (backend == "rec") {
+    return ServingMode::ONEREC;
+  }
+#endif
   return to_serving_mode(EngineType(backend));
 }
 

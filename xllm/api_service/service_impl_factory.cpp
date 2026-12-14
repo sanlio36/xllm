@@ -21,6 +21,9 @@ limitations under the License.
 #include <unordered_map>
 
 #include "api_service.h"
+#if defined(ENABLE_ONEREC)
+#include "core/distributed_runtime/onerec_master.h"
+#endif
 #include "api_service/serving_mode.h"
 #include "core/common/global_flags.h"
 #include "core/distributed_runtime/dit_master.h"
@@ -40,6 +43,13 @@ void ServiceImplFactory::create(
       APIService*, Master*, const std::vector<std::string>&)>;
 
   static const std::unordered_map<int8_t, InitFn> kRegistry = {
+#if defined(ENABLE_ONEREC)
+      {static_cast<int8_t>(ServingMode::ONEREC),
+       [](APIService* self, Master* master, const std::vector<std::string>&) {
+         self->onerec_master_ = dynamic_cast<OneRecMaster*>(master);
+         CHECK(self->onerec_master_ != nullptr);
+       }},
+#endif
       {static_cast<int8_t>(ServingMode::LLM),
        [](APIService* self,
           Master* master,

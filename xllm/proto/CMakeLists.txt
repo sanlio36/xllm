@@ -1,5 +1,9 @@
 include(proto_library)
 
+if(ENABLE_ONEREC)
+  set(ONEREC_PROTO onerec.proto)
+endif()
+
 proto_library(
   NAME
     xllm_proto
@@ -8,6 +12,7 @@ proto_library(
     tensor.proto
     common.proto
     completion.proto
+    ${ONEREC_PROTO}
     sample.proto
     chat.proto
     multimodal.proto
